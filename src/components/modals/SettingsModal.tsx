@@ -4,7 +4,7 @@ import { ConfigOption, UserRecord, UserRole, Room, RetreatType, TeamPosition, Ca
 import { buildRecoverableItems, daysRemaining, recoverableKey, restoreDeletedItem, RecoverableItem } from '@/lib/recoverDeleted';
 import RetreatProgramsPanel from '@/components/settings/RetreatProgramsPanel';
 import { db, handleFirestoreError, OperationType } from '@/services/firebase';
-import { collection, addDoc, updateDoc, doc, deleteDoc, writeBatch, setDoc, query, orderBy, limit, onSnapshot } from 'firebase/firestore';
+import { collection, addDoc, updateDoc, doc, deleteDoc, deleteField, writeBatch, setDoc, query, orderBy, limit, onSnapshot } from 'firebase/firestore';
 import { Trash2, Plus, Save, ChevronRight, ChevronLeft, Shield, User, Pencil, GripVertical, Layout, Check, AlertCircle, ClipboardList, RotateCcw, Calendar } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { cn } from '@/lib/utils';
@@ -59,7 +59,7 @@ interface SettingsModalProps {
 }
 
 const COLORS = APP_COLOR_PALETTE;
-const DEFAULT_CONFIG_FORM = { name: '', color: COLORS[0], commission: '' as number | '' };
+const DEFAULT_CONFIG_FORM = { name: '', color: COLORS[0], commission: '' as number | '', lastCalendarYear: '' as number | '' };
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 const userDocIdFromEmail = (email: string) => normalizeEmail(email);
 
@@ -265,16 +265,30 @@ export default function SettingsModal({ isOpen, onClose, bookingTypes, bookingCh
     }
 
     // Add defaults for new rooms
-    if (collectionName === 'rooms' && !editingId) {
-      data.type = 'Private Room';
-      data.description = '';
-      data.equipment = '';
-      data.size = '';
-      data.guestCount = 2;
-      data.additionalBeds = 0;
-      data.singleBeds = 0;
-      data.doubleBeds = 0;
-      data.order = rooms.length;
+    if (collectionName === 'rooms') {
+      const through = formData.lastCalendarYear;
+      if (through === '' || through == null) {
+        if (editingId) data.lastCalendarYear = deleteField();
+      } else {
+        const year = Math.round(Number(through));
+        if (!Number.isFinite(year) || year < 2000 || year > 2100) {
+          setSaveError('Enter a year between 2000 and 2100, or leave it empty.');
+          setIsSaving(false);
+          return;
+        }
+        data.lastCalendarYear = year;
+      }
+      if (!editingId) {
+        data.type = 'Private Room';
+        data.description = '';
+        data.equipment = '';
+        data.size = '';
+        data.guestCount = 2;
+        data.additionalBeds = 0;
+        data.singleBeds = 0;
+        data.doubleBeds = 0;
+        data.order = rooms.length;
+      }
     }
 
     if (collectionName === 'teamPositions' && !editingId) {
@@ -638,7 +652,7 @@ export default function SettingsModal({ isOpen, onClose, bookingTypes, bookingCh
         <button
           onClick={() => {
             setIsAdding(true);
-            setFormData({ name: '', color: '#36454F', commission: '' });
+            setFormData({ name: '', color: '#36454F', commission: '', lastCalendarYear: '' });
           }}
           className="w-full py-2.5 flex items-center justify-center gap-2 bg-black text-white rounded-xl text-xs font-bold hover:bg-gray-800 transition-colors"
         >
@@ -672,6 +686,19 @@ export default function SettingsModal({ isOpen, onClose, bookingTypes, bookingCh
                 />
               ))}
             </div>
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold text-gray-400 mb-1 uppercase">Show on calendar through</label>
+            <input
+              type="number"
+              min={2000}
+              max={2100}
+              placeholder="Always"
+              className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-black outline-none"
+              value={formData.lastCalendarYear}
+              onChange={e => setFormData({ ...formData, lastCalendarYear: e.target.value === '' ? '' : Number(e.target.value) })}
+            />
+            <p className="text-[11px] text-gray-400 mt-1">Leave empty to show this room every year. Set 2026 to hide the row from 2027 on. Bookings stay.</p>
           </div>
           <div className="flex gap-2">
             <button
@@ -711,6 +738,9 @@ export default function SettingsModal({ isOpen, onClose, bookingTypes, bookingCh
                     <div className="flex items-center gap-3">
                       <div className="w-3 h-3 rounded-full" style={{ backgroundColor: room.color }} />
                       <span className="text-sm font-semibold text-gray-700">{room.name}</span>
+                      {room.lastCalendarYear ? (
+                        <span className="text-[10px] font-bold text-gray-400">through {room.lastCalendarYear}</span>
+                      ) : null}
                     </div>
                     <div className="flex items-center gap-1 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity">
                       {confirmDeleteId === room.id ? (
@@ -737,7 +767,8 @@ export default function SettingsModal({ isOpen, onClose, bookingTypes, bookingCh
                               setFormData({ 
                                 name: room.name, 
                                 color: room.color,
-                                commission: 0
+                                commission: 0,
+                                lastCalendarYear: room.lastCalendarYear || '',
                               });
                               setIsAdding(false);
                               setConfirmDeleteId(null);
@@ -938,7 +969,8 @@ export default function SettingsModal({ isOpen, onClose, bookingTypes, bookingCh
                           setFormData({ 
                             name: option.name, 
                             color: option.color || COLORS[0],
-                            commission: option.commission ?? 0
+                            commission: option.commission ?? 0,
+                            lastCalendarYear: '',
                           });
                           setIsAdding(false);
                           setConfirmDeleteId(null);
@@ -1122,7 +1154,7 @@ export default function SettingsModal({ isOpen, onClose, bookingTypes, bookingCh
         <button
           onClick={() => {
             setIsAdding(true);
-            setFormData({ name: '', color: '#36454F', commission: 0 });
+            setFormData({ name: '', color: '#36454F', commission: 0, lastCalendarYear: '' });
           }}
           className="w-full py-2.5 flex items-center justify-center gap-2 bg-black text-white rounded-xl text-xs font-bold hover:bg-gray-800 transition-colors"
         >
@@ -1223,7 +1255,8 @@ export default function SettingsModal({ isOpen, onClose, bookingTypes, bookingCh
                               setFormData({ 
                                 name: pos.name, 
                                 color: pos.color,
-                                commission: 0
+                                commission: 0,
+                                lastCalendarYear: '',
                               });
                               setIsAdding(false);
                               setConfirmDeleteId(null);

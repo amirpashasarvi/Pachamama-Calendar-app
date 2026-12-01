@@ -24,6 +24,7 @@ import { Room, Booking, Retreat, HousekeepingRecord, VenueHire, TeamPosition, Te
 import { useAuth } from '@/hooks/useAuth';
 import { Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { roomShownInYear } from '@/lib/roomVisibility';
 import { isWithinInterval, parseISO, isValid, isBefore } from 'date-fns';
 
 // Sorting imports
@@ -331,6 +332,10 @@ export default function Calendar({
 
   // Date state — always Jan 1 of the viewed year
   const [viewStartDate, setViewStartDate] = useState(() => new Date(new Date().getFullYear(), 0, 1));
+  const calendarRooms = useMemo(
+    () => rooms.filter(room => roomShownInYear(room, viewStartDate.getFullYear())),
+    [rooms, viewStartDate],
+  );
 
   // Tracks which month index (0–11) is currently dominant in the viewport
   const [visibleMonth, setVisibleMonth] = useState(startOfToday().getMonth());
@@ -530,11 +535,17 @@ export default function Calendar({
     const { active, over } = event;
     
     if (over && active.id !== over.id) {
-      const oldIndex = rooms.findIndex((room) => room.id === active.id);
-      const newIndex = rooms.findIndex((room) => room.id === over.id);
+      const oldIndex = calendarRooms.findIndex((room) => room.id === active.id);
+      const newIndex = calendarRooms.findIndex((room) => room.id === over.id);
       
       if (oldIndex !== -1 && newIndex !== -1) {
-        const newOrder = arrayMove(rooms, oldIndex, newIndex);
+        const movedVisible = arrayMove(calendarRooms, oldIndex, newIndex);
+        const year = viewStartDate.getFullYear();
+        const sorted = [...rooms].sort((a, b) => a.order - b.order);
+        let visibleIndex = 0;
+        const newOrder = sorted.map(room => (
+          roomShownInYear(room, year) ? movedVisible[visibleIndex++] : room
+        ));
         
         // Update Firestore
         const batch = writeBatch(db);
@@ -550,7 +561,7 @@ export default function Calendar({
         }
       }
     }
-  }, [rooms]);
+  }, [rooms, calendarRooms, viewStartDate]);
 
   const handleAddRoom = useCallback(() => {
     setSelectedRoom(null);
@@ -631,7 +642,7 @@ export default function Calendar({
         scrollContainerRef={scrollContainerRef}
         layout={layout}
         days={days}
-        rooms={rooms}
+        rooms={calendarRooms}
         bookingsByRoom={bookingsByRoom}
         occupiedDatesByRoom={occupiedDatesByRoom}
         housekeepingByRoom={housekeepingByRoom}

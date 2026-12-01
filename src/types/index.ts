@@ -20,6 +20,8 @@ export interface Room {
   size: string;
   color: string;
   order: number;
+  /** Last year this room appears on the calendar. Empty means every year. Bookings are kept. */
+  lastCalendarYear?: number | null;
   /** Public booking site only — rooms sharing this value are shown to guests as one accommodation (e.g. "Stone House Shared"). Admin calendar is unaffected. */
   bookingGroup?: string;
 }
